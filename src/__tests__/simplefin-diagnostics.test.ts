@@ -5,6 +5,7 @@ import { inspect } from 'node:util';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
+  bootstrapServer,
   claimSimpleFinToken,
   fetchFreshSimpleFinToken,
   fetchSimpleFinAccountsWithAccessKey,
@@ -159,4 +160,40 @@ it('drops errors containing credentials or account data from the Actual SimpleFI
 it('starts a mock server with configurable credentials without printing them', async () => {
   const { server } = await startMockSimpleFinServer({ port: 0, username, password });
   await stopMockSimpleFinServer(server);
+});
+
+it('keeps private details out of bootstrap failure diagnostics', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(responseBody, { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ status: 'error', reason: responseBody })),
+  );
+  expect(await captureFailure(bootstrapServer())).toContain('502');
+  expect(await captureFailure(bootstrapServer())).toContain('200');
+});
+
+it('discards nested errors when reading a credential-bearing response fails', async () => {
+  const response = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new Error(responseBody));
+      },
+    }),
+  );
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+  expect(await captureFailure(claimSimpleFinToken(token))).toContain('Failed to read response');
+});
+
+it('uses a pre-claimed key and only fetches a new token with explicit opt-in', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  expect((await getSimpleFinAccessKey({ accessKey, setupToken: token }, false)) === accessKey).toBe(
+    true,
+  );
+  expect(await captureFailure(getSimpleFinAccessKey({}, false))).toContain(
+    'No SimpleFIN token source',
+  );
+  expect(fetch).not.toHaveBeenCalled();
 });

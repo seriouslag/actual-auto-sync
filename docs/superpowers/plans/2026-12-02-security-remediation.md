@@ -35,7 +35,7 @@ Scope covers the six findings from the review of `ff23d7cf4d4b`. PR image author
 
 - [x] Run `pnpm check`, `pnpm test:coverage`, the mock-backed Compose E2E suite, the Docker context regression, local image builds, and workflow lint. Record environment-specific gaps.
 
-Local verification passed on Linux/amd64. The unit suite passed all 202 tests. Compose passed 35 tests including the downloaded-budget regression and skipped nine opt-in SimpleFIN cases. A separate run of the multi-budget file passed all 12 tests using synthetic SimpleFIN responses and one-time tokens. All four images built locally. Both production images ran as UID 1000 and loaded SQLite. Actionlint passed for both edited workflows. Lint reported warnings. The hosted dry run passed. The PR image job exercises the ARM builds.
+Local verification passed on Linux/amd64. The unit suite passed all 205 tests, with full statement, branch, function, and line coverage across the ten service modules. E2E fixtures are outside the service coverage report. Compose passed 35 tests including the downloaded-budget regression and skipped nine opt-in SimpleFIN cases. A separate run of the multi-budget file passed all 12 tests using synthetic SimpleFIN responses and one-time tokens. All four images built locally. Both production images ran as UID 1000 and loaded SQLite. Actionlint passed for both edited workflows. Lint reported warnings. The hosted dry run passed. The PR image job exercises the ARM builds.
 
 ### Unresolved questions
 

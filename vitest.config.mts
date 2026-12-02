@@ -5,6 +5,12 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    coverage: {
+      // Report every service module, including modules no unit test imports.
+      // The mock server and E2E harness are test infrastructure.
+      include: ['src/**/*.ts'],
+      exclude: ['src/__tests__/**'],
+    },
     exclude: [
       '**/node_modules/**',
       '**/dist/**',

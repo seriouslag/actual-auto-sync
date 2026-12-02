@@ -253,6 +253,8 @@ Two image variants are published, mirroring the upstream [Actual Budget server](
 
 The official Node.js 24 images are not built for 32-bit ARM, so, like Actual, 32-bit ARM is served by the Alpine variant. If you run on 32-bit ARM, switch `seriouslag/actual-auto-sync:latest` to `seriouslag/actual-auto-sync:latest-alpine`. On 32-bit ARM the process is limited to a ~2–3 GB address space, which is ample for syncing but worth noting for very large budgets.
 
+To build the Alpine image for `linux/arm/v7` yourself, build from an amd64 or arm64 machine (`docker buildx build -f Dockerfile.alpine --platform linux/arm/v7 .`). pnpm 12 has no 32-bit ARM binary, so `Dockerfile.alpine` runs pnpm on the build machine and compiles only the SQLite addon for the target; building on a 32-bit ARM host itself is not supported.
+
 Published tags include:
 
 - `latest` for the newest successful `main` build
@@ -368,7 +370,7 @@ docker build --build-arg APP_UID=1001 --build-arg APP_GID=1001 -t actual-auto-sy
 ### Prerequisites
 
 - Node.js 24.x, the major Actual Budget uses (`engines.node: ^24`; CI and the Docker images pin an exact 24.x release in the Dockerfiles and workflows)
-- pnpm >= 11 (the exact version is pinned by `packageManager` in `package.json`; run `corepack enable` to use it)
+- pnpm >= 12 (the exact version is pinned by `packageManager` in `package.json`; run `corepack enable` to use it)
 
 ### Setup local (non-docker)
 

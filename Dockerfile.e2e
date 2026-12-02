@@ -14,7 +14,7 @@ ENV PATH="$PNPM_HOME:$PATH"
 WORKDIR /app
 
 # Copy package files first for better layer caching.
-# pnpm-workspace.yaml carries pnpm 11 settings (allowBuilds, minimumReleaseAge)
+# pnpm-workspace.yaml carries pnpm settings (allowBuilds, minimumReleaseAge)
 # and must be present before install.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 

@@ -91,6 +91,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
+      - name: Verify Docker build context excludes local configuration and data
+        run: bash scripts/test-docker-context.sh
+
       # `docker buildx` in a run step needs the Actions runtime token/URLs for
       # the GitHub Actions cache backend (build-push-action exports them itself).
       - name: Expose GitHub Actions runtime for the build cache

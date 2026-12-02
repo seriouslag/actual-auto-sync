@@ -170,6 +170,7 @@ describe('cron.ts functions', () => {
         onComplete: expect.any(Function),
         onTick: expect.any(Function),
         start: false,
+        waitForCompletion: true,
         timeZone: 'Etc/UTC',
         runOnInit: false,
       });
@@ -192,6 +193,7 @@ describe('cron.ts functions', () => {
         onComplete: expect.any(Function),
         onTick: expect.any(Function),
         start: false,
+        waitForCompletion: true,
         timeZone: 'Etc/UTC',
         runOnInit: false,
       });
@@ -286,6 +288,7 @@ describe('cron.ts functions', () => {
         onComplete: expect.any(Function),
         onTick: expect.any(Function),
         start: false,
+        waitForCompletion: true,
         timeZone: 'Etc/UTC',
         runOnInit: false,
       });

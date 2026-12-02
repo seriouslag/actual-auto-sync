@@ -73,6 +73,8 @@ Boolean variables (`RUN_ON_START`, `SKIP_FAILED_ACCOUNTS`, `NOTIFY_ON_FAILURE`, 
 
 **`ENCRYPTION_PASSWORDS`** — Leave empty if you don't encrypt your budgets. The position of each password matches the position of the budget in `ACTUAL_BUDGET_SYNC_IDS`. To skip a budget (no password), leave its slot empty by placing a comma in that position, e.g. `password1,,password3`.
 
+Each running service skips scheduled ticks while its current sync is active, including a sync started at startup. Scheduling resumes at the next tick after completion. If a sync hangs indefinitely, investigate the stalled run and restart the service to resume syncing.
+
 **`RUN_ON_START`** — When set to `true` you may get a notice email from SimpleFIN (if you use that service), as they expect only one bank sync per day.
 
 **`SKIP_FAILED_ACCOUNTS`** — When `false`, all accounts sync in a single request and any one failure aborts the budget's sync. When `true`, each account syncs individually and a failing account is logged and skipped so the rest still sync. Note: per-account syncing can result in more requests to your bank aggregator (e.g. SimpleFIN), which may matter for rate limits.
@@ -265,13 +267,13 @@ Published tags include:
 
 ### Publish a PR test image (maintainers)
 
-For a pull request, maintainers can comment:
+Review the current head commit of the open pull request. With the repository’s `maintain` or `admin` role, comment with its full 40-character SHA in this format.
 
 ```text
-/publish-test-image
+/publish-test-image <full-commit-sha>
 ```
 
-The workflow will publish a test image with a tag like `seriouslag/actual-auto-sync:pr-<pr-number>-<sha8>` and reply on the PR with the full image name.
+If the head changes before authorization, review the new commit and submit its SHA in a new comment. Once approved, the workflow builds that exact commit and replies with both image names, `seriouslag/actual-auto-sync:pr-<pr-number>-<sha8>` and its `-alpine` variant.
 
 ### direct docker run
 

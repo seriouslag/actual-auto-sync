@@ -1,5 +1,3 @@
-import { rm } from 'node:fs/promises';
-
 /**
  * Bank Sync E2E Tests
  *
@@ -13,11 +11,11 @@ import { rm } from 'node:fs/promises';
  * 4. Transaction Fixtures - Tests transaction data and filtering
  */
 import * as api from '@actual-app/api';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   E2E_CONFIG,
-  cleanupDataDir,
+  resetDataDir,
   daysAgo,
   getSyncIdMaps,
   getMockSimpleFinAccounts,
@@ -35,8 +33,6 @@ import {
   uploadBudget,
   waitForServer,
 } from './setup.js';
-
-const AUTO_SYNC_DATA_DIR = './data';
 
 function decodeCrdtNumber(value: string | number | null | undefined): number {
   if (typeof value === 'number') {
@@ -76,7 +72,7 @@ describe('E2E: Mock SimpleFIN Server', () => {
   it('should have mock SimpleFIN server running', async () => {
     // Verify the mock server is accessible
     expect(mockServerContext.url).toContain('http://localhost:9001');
-    expect(mockServerContext.accessKey).toMatch(/^http:\/\/.*:.*@.*\/$/);
+    expect(/^http:\/\/.*:.*@.*\/$/.test(mockServerContext.accessKey)).toBe(true);
 
     // Test the mock server health endpoint
     const response = await fetch(`${mockServerContext.url}/health`);
@@ -91,7 +87,7 @@ describe('E2E: Mock SimpleFIN Server', () => {
 
     // Parse credentials from access key
     const match = accessKey.match(/http:\/\/(.+):(.+)@(.+)\//);
-    expect(match).not.toBeNull();
+    expect(Boolean(match)).toBe(true);
 
     const [, username, password, host] = match!;
     const authHeader = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
@@ -363,13 +359,12 @@ describe('E2E: SimpleFIN with Actual Budget Server', () => {
     await waitForServer();
 
     // Clean up any existing test data
-    await cleanupDataDir();
+    await resetDataDir();
   });
 
   afterAll(async () => {
     await stopMockSimpleFinServer(mockServerContext.server);
     await shutdownApi().catch(() => {});
-    await cleanupDataDir();
   });
 
   it('should seed a test budget for bank sync testing', async () => {
@@ -385,7 +380,6 @@ describe('E2E: SimpleFIN with Actual Budget Server', () => {
     console.log(`Seeded budget for bank sync tests: ${seeded.budgetName}`);
     console.log(`  Budget ID: ${seeded.budgetId}`);
     console.log(`  Sync ID: ${seededSyncId || '(local-only)'}`);
-    console.log(`  Account ID: ${seededAccountId}`);
     console.log(`  Uploaded to server: ${uploadedToServer}`);
 
     // Verify budget exists locally
@@ -395,7 +389,7 @@ describe('E2E: SimpleFIN with Actual Budget Server', () => {
     // If uploaded, verify the budget exists on the server
     if (uploadedToServer && seededSyncId) {
       const budgets = await api.getBudgets();
-      const testBudget = budgets.find((b) => b.id === seededSyncId);
+      const testBudget = budgets.find((b) => b.state === 'remote' && b.groupId === seededSyncId);
       expect(testBudget).toBeDefined();
     } else {
       console.log('Budget is local-only (server upload skipped or failed)');
@@ -540,14 +534,14 @@ describe('E2E: SimpleFIN with Actual Budget Server', () => {
 describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
   let mockServerContext: Awaited<ReturnType<typeof startMockSimpleFinServer>> | undefined;
   let budget1: {
-    syncId?: string;
+    syncId: string;
     budgetId: string;
     accountId: string;
     accountName: string;
     simpleFinAccountId: string;
   };
   let budget2: {
-    syncId?: string;
+    syncId: string;
     budgetId: string;
     accountId: string;
     accountName: string;
@@ -563,7 +557,7 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
     }
 
     await waitForServer();
-    await cleanupDataDir();
+    await resetDataDir();
     await initApi();
 
     const createBudget = async (
@@ -571,7 +565,7 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
       accountName: string,
       simpleFinAccount: (typeof mockSimpleFinAccounts)[string],
     ): Promise<{
-      syncId?: string;
+      syncId: string;
       budgetId: string;
       accountId: string;
       accountName: string;
@@ -618,17 +612,10 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
         simpleFinAccount.name,
       );
 
-      let syncId: string | undefined;
-      try {
-        await uploadBudget();
-        await api.sync();
-        const refreshedMetadata = await readBudgetMetadata(E2E_CONFIG.dataDir, budgetDir!);
-        syncId = refreshedMetadata.groupId;
-      } catch (error) {
-        console.log(
-          `Skipping sync-id based assertions for ${budgetName}: upload failed (${error instanceof Error ? error.message : String(error)})`,
-        );
-      }
+      await uploadBudget();
+      await api.sync();
+      const { groupId: syncId } = await readBudgetMetadata(E2E_CONFIG.dataDir, budgetDir!);
+      expect(syncId).toBeTruthy();
 
       return {
         syncId,
@@ -667,8 +654,6 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
       await stopMockSimpleFinServer(mockServerContext.server);
     }
     await shutdownApi().catch(() => {});
-    await rm(AUTO_SYNC_DATA_DIR, { recursive: true, force: true }).catch(() => {});
-    await cleanupDataDir();
   });
 
   async function syncBudgetAndGetImportedIds(budget: {
@@ -710,11 +695,6 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
   });
 
   it('should sync both downloaded budgets in a single sync() run', async () => {
-    if (!budget1.syncId || !budget2.syncId) {
-      console.log('Skipping single-run downloaded-budget assertion: missing sync IDs.');
-      return;
-    }
-
     const originalEnv = {
       ACTUAL_BUDGET_SYNC_IDS: process.env.ACTUAL_BUDGET_SYNC_IDS,
       ENCRYPTION_PASSWORDS: process.env.ENCRYPTION_PASSWORDS,
@@ -738,7 +718,7 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
 
     try {
       await shutdownApi().catch(() => {});
-      await rm(AUTO_SYNC_DATA_DIR, { recursive: true, force: true }).catch(() => {});
+      await resetDataDir();
 
       process.env.ACTUAL_BUDGET_SYNC_IDS = `${budget1.syncId},${budget2.syncId}`;
       process.env.ENCRYPTION_PASSWORDS = '';
@@ -749,16 +729,14 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
       process.env.RUN_ON_START = 'false';
       process.env.TIMEZONE = 'Etc/UTC';
 
-      const { sync: runAutoSync } = await import(`../../utils.js?issue64-single-run=${Date.now()}`);
+      // Reload env.ts too: the preceding suite imported it with a different budget ID.
+      vi.resetModules();
+      const { sync: runAutoSync } = await import('../../utils.js');
       await runAutoSync();
 
-      await api.init({
-        dataDir: AUTO_SYNC_DATA_DIR,
-        serverURL: E2E_CONFIG.serverUrl,
-        password: E2E_CONFIG.serverPassword,
-      });
+      await initApi();
 
-      const syncIdToBudgetId = await getSyncIdMaps(AUTO_SYNC_DATA_DIR);
+      const syncIdToBudgetId = await getSyncIdMaps(E2E_CONFIG.dataDir);
       const downloadedBudget1Id = syncIdToBudgetId[budget1.syncId];
       const downloadedBudget2Id = syncIdToBudgetId[budget2.syncId];
       expect(downloadedBudget1Id).toBeDefined();
@@ -792,16 +770,15 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
       };
 
       await assertImportedTransactions({
-        syncId: budget1.syncId!,
+        syncId: budget1.syncId,
         accountName: budget1.accountName,
       });
       await assertImportedTransactions({
-        syncId: budget2.syncId!,
+        syncId: budget2.syncId,
         accountName: budget2.accountName,
       });
     } finally {
       await shutdownApi().catch(() => {});
-      await rm(AUTO_SYNC_DATA_DIR, { recursive: true, force: true }).catch(() => {});
       restoreEnv();
     }
   });

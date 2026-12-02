@@ -1,6 +1,4 @@
 // oxlint-disable max-statements
-import { mkdir, rm } from 'node:fs/promises';
-
 import * as api from '@actual-app/api';
 
 import {
@@ -11,6 +9,8 @@ import {
   setSimpleFinCredentials,
   uploadBudget,
 } from './actual-api-helpers.js';
+import { getWorkerDataDir } from './worker-data-directory.js';
+export { resetDataDir } from './worker-data-directory.js';
 export {
   checkSimpleFinStatus,
   getSimpleFinAccounts,
@@ -28,7 +28,9 @@ export type { BudgetMetadata } from './actual-api-helpers.js';
 export const E2E_CONFIG = {
   serverUrl: process.env.ACTUAL_SERVER_URL || 'http://localhost:5006',
   serverPassword: process.env.ACTUAL_SERVER_PASSWORD || 'test-password-e2e',
-  dataDir: process.env.ACTUAL_DATA_DIR || './e2e-data',
+  get dataDir() {
+    return getWorkerDataDir();
+  },
 };
 
 /**
@@ -62,13 +64,12 @@ export async function bootstrapServer(): Promise<void> {
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to bootstrap server: ${response.status} ${text}`);
+    throw new Error(`Failed to bootstrap server: ${response.status}`);
   }
 
   const data = await response.json();
   if (data.status !== 'ok') {
-    throw new Error(`Bootstrap failed: ${JSON.stringify(data)}`);
+    throw new Error(`Bootstrap failed (HTTP ${response.status})`);
   }
 
   console.log('Server bootstrapped successfully');
@@ -113,13 +114,6 @@ export async function waitForServer(maxAttempts = 30, delayMs = 1000): Promise<v
  * callers can reach `db`/`amountToInteger` without the deprecated global.
  */
 export async function initApi(): Promise<Awaited<ReturnType<typeof api.init>>> {
-  // @actual-app/api export/upload paths read this env var directly.
-  // Keep it aligned with the dataDir we initialize with so E2E runs are consistent
-  // both inside and outside docker-compose.
-  process.env.ACTUAL_DATA_DIR = E2E_CONFIG.dataDir;
-
-  await mkdir(E2E_CONFIG.dataDir, { recursive: true });
-
   return api.init({
     dataDir: E2E_CONFIG.dataDir,
     serverURL: E2E_CONFIG.serverUrl,
@@ -135,17 +129,6 @@ export async function shutdownApi(): Promise<void> {
     await api.shutdown();
   } catch {
     // Ignore shutdown errors in cleanup
-  }
-}
-
-/**
- * Clean up e2e data directory
- */
-export async function cleanupDataDir(): Promise<void> {
-  try {
-    await rm(E2E_CONFIG.dataDir, { recursive: true, force: true });
-  } catch {
-    // Ignore cleanup errors
   }
 }
 
@@ -208,7 +191,7 @@ export async function seedTestBudget(): Promise<{
       10_000 * 100,
     );
 
-    console.log(`Created account: ${createdAccountId}`);
+    console.log('Created account');
 
     // Add sample transactions
     const transactions = createSampleTransactions(5);
@@ -223,8 +206,8 @@ export async function seedTestBudget(): Promise<{
     await uploadBudget();
     console.log('Budget uploaded to server');
     uploadSucceeded = true;
-  } catch (error) {
-    console.log('Budget upload failed (budget will be local-only):', error);
+  } catch {
+    console.log('Budget upload failed (budget will be local-only)');
   }
 
   // Sync to ensure all data is on server (only if upload succeeded)
@@ -244,7 +227,7 @@ export async function seedTestBudget(): Promise<{
   }
 
   const metadata = await readBudgetMetadata(E2E_CONFIG.dataDir, budgetDir);
-  console.log(`Seeded budget: localId=${metadata.id}, syncId(groupId)=${metadata.groupId}`);
+  console.log('Seeded test budget');
 
   return {
     budgetName,
@@ -297,12 +280,19 @@ export const MOCK_SIMPLEFIN_CONFIG = {
 // These are used for testing with real SimpleFIN tokens (beta/demo accounts)
 // ============================================================================
 
-function formatUrlForSafeLogs(urlString: string): string {
+// Fetch, body readers and URL parsing can attach the supplied input to errors or causes.
+async function requestSimpleFinText(operation: string, url: string, init?: RequestInit) {
+  let response: Response;
   try {
-    const url = new URL(urlString);
-    return `${url.origin}/...`;
+    response = await fetch(url, init);
   } catch {
-    return '[invalid-url]';
+    throw new Error(`Failed to ${operation}`);
+  }
+
+  try {
+    return { ok: response.ok, status: response.status, text: await response.text() };
+  } catch {
+    throw new Error(`Failed to read response for ${operation} (HTTP ${response.status})`);
   }
 }
 
@@ -344,16 +334,18 @@ function getSimpleFinDemoTokenCandidates(html: string): string[] {
 export async function fetchFreshSimpleFinToken(): Promise<string> {
   console.log('Fetching fresh SimpleFIN demo token...');
 
-  const response = await fetch('https://beta-bridge.simplefin.org/info/developers');
+  const response = await requestSimpleFinText(
+    'fetch SimpleFIN developer page',
+    'https://beta-bridge.simplefin.org/info/developers',
+  );
   if (!response.ok) {
     throw new Error(`Failed to fetch SimpleFIN developer page: ${response.status}`);
   }
 
-  const html = await response.text();
-  const tokenCandidates = getSimpleFinDemoTokenCandidates(html);
+  const tokenCandidates = getSimpleFinDemoTokenCandidates(response.text);
   if (tokenCandidates.length > 0) {
     const [token] = tokenCandidates;
-    console.log(`Found fresh demo token: ${token.slice(0, 20)}...`);
+    console.log('Found fresh SimpleFIN demo token');
     return token;
   }
 
@@ -388,6 +380,8 @@ export async function fetchMultipleFreshTokens(count: number): Promise<string[]>
   return tokens;
 }
 
+class AlreadyClaimedError extends Error {}
+
 /**
  * Claim a SimpleFIN setup token and exchange it for an access key.
  *
@@ -403,10 +397,10 @@ export async function fetchMultipleFreshTokens(count: number): Promise<string[]>
 export async function claimSimpleFinToken(setupToken: string): Promise<string> {
   // Decode the setup token to get the claim URL
   const claimUrl = Buffer.from(setupToken, 'base64').toString('utf8');
-  console.log(`Claiming SimpleFIN token from: ${formatUrlForSafeLogs(claimUrl)}`);
+  console.log('Claiming SimpleFIN token...');
 
   // POST to the claim URL to get the access key
-  const response = await fetch(claimUrl, {
+  const response = await requestSimpleFinText('claim SimpleFIN token', claimUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -414,13 +408,20 @@ export async function claimSimpleFinToken(setupToken: string): Promise<string> {
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to claim SimpleFIN token: ${response.status} ${text}`);
+    const message = `Failed to claim SimpleFIN token: ${response.status}`;
+    // Some bridges wrap a spent token's 403/410 status in the response body.
+    if (
+      response.status === 403 ||
+      response.status === 410 ||
+      /\b(?:403|410)\b|already claimed/i.test(response.text)
+    ) {
+      throw new AlreadyClaimedError(message);
+    }
+    throw new Error(message);
   }
 
-  const accessKey = await response.text();
   console.log('SimpleFIN token claimed successfully');
-  return accessKey.trim();
+  return response.text.trim();
 }
 
 /**
@@ -428,13 +429,50 @@ export async function claimSimpleFinToken(setupToken: string): Promise<string> {
  */
 export interface SimpleFinTokenConfig {
   /** The setup token (base64-encoded claim URL) */
-  setupToken: string;
+  setupToken?: string;
   /** Optional: Pre-claimed access key (if already claimed) */
   accessKey?: string;
 }
 
+export async function getSimpleFinAccessKey(
+  config: SimpleFinTokenConfig,
+  allowFreshTokenFetch: boolean,
+): Promise<string> {
+  if (config.accessKey) {
+    return config.accessKey;
+  }
+
+  if (config.setupToken) {
+    try {
+      return await claimSimpleFinToken(config.setupToken);
+    } catch (error) {
+      if (!(error instanceof AlreadyClaimedError)) {
+        throw error;
+      }
+      if (!allowFreshTokenFetch) {
+        throw new Error(
+          `${error.message}. Token already claimed. Supply a pre-claimed access key or enable fresh token fetching.`,
+        );
+      }
+      console.log('SimpleFIN token already claimed, fetching a fresh token...');
+    }
+  }
+
+  if (!allowFreshTokenFetch) {
+    throw new Error(
+      'No SimpleFIN token source configured. Supply an access key or setup token, or enable fresh token fetching.',
+    );
+  }
+  return claimSimpleFinToken(await fetchFreshSimpleFinToken());
+}
+
 function buildSimpleFinAuthConfig(accessKey: string): { baseUrl: string; authHeader: string } {
-  const url = new URL(accessKey);
+  let url: URL;
+  try {
+    url = new URL(accessKey);
+  } catch {
+    throw new Error('Invalid SimpleFIN access key URL');
+  }
   const basePath = url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname;
   const baseUrl = `${url.protocol}//${url.host}${basePath}`;
   const authHeader = `Basic ${Buffer.from(`${url.username}:${url.password}`).toString('base64')}`;
@@ -463,18 +501,25 @@ export async function fetchSimpleFinAccountsWithAccessKey(accessKey: string): Pr
   }[];
 }> {
   const { baseUrl, authHeader } = buildSimpleFinAuthConfig(accessKey);
-  console.log(`Fetching SimpleFIN accounts from: ${baseUrl}/accounts`);
+  console.log('Fetching SimpleFIN accounts...');
 
-  const response = await fetch(`${baseUrl}/accounts?balances-only=1`, {
-    headers: { Authorization: authHeader },
-  });
+  const response = await requestSimpleFinText(
+    'fetch SimpleFIN accounts',
+    `${baseUrl}/accounts?balances-only=1`,
+    {
+      headers: { Authorization: authHeader },
+    },
+  );
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Failed to fetch SimpleFIN accounts: ${response.status} ${text.slice(0, 200)}`);
+    throw new Error(`Failed to fetch SimpleFIN accounts: ${response.status}`);
   }
 
-  return response.json();
+  try {
+    return JSON.parse(response.text);
+  } catch {
+    throw new Error(`Invalid SimpleFIN account response (HTTP ${response.status})`);
+  }
 }
 
 /**
@@ -516,9 +561,7 @@ export async function createBudgetWithSimpleFin(
   syncId: string;
   accountId: string;
 }> {
-  console.log(
-    `Creating budget "${budgetName}" with SimpleFIN account "${simpleFinAccountName}"...`,
-  );
+  console.log('Creating a budget with a SimpleFIN account...');
 
   let createdAccountId = '';
 
@@ -530,7 +573,7 @@ export async function createBudgetWithSimpleFin(
       },
       0, // Initial balance will come from SimpleFIN
     );
-    console.log(`Created account: ${createdAccountId}`);
+    console.log('Created account');
   });
 
   // Upload budget to server to get a sync ID (groupId)
@@ -548,7 +591,7 @@ export async function createBudgetWithSimpleFin(
   }
 
   const metadata = await readBudgetMetadata(E2E_CONFIG.dataDir, budgetDir);
-  console.log(`Created budget: localId=${metadata.id}, syncId=${metadata.groupId}`);
+  console.log('Created budget');
 
   // Set SimpleFIN credentials for this budget
   await setSimpleFinCredentials(accessKey);
@@ -569,9 +612,8 @@ export async function createBudgetWithSimpleFin(
     },
   };
   if (!matchingSimpleFinAccount) {
-    const availableAccountIds = availableSimpleFinAccounts.accounts.map((account) => account.id);
     console.log(
-      `SimpleFIN account ${simpleFinAccountId} not found from discovery. Falling back to provided metadata. Available accounts: ${availableAccountIds.join(', ') || '(none)'}`,
+      `SimpleFIN account not found among ${availableSimpleFinAccounts.accounts.length} discovered accounts. Using provided metadata.`,
     );
   }
 
@@ -585,7 +627,7 @@ export async function createBudgetWithSimpleFin(
     linkedSimpleFinAccount.balance,
     linkedSimpleFinAccount.name,
   );
-  console.log(`Linked account ${createdAccountId} to SimpleFIN account ${simpleFinAccountId}`);
+  console.log('Linked account to SimpleFIN');
 
   return {
     budgetName,

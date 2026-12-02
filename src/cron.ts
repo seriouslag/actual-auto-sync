@@ -33,6 +33,7 @@ export function createCronJob(): CronJob<() => void, null> {
     onTick,
     runOnInit: env.RUN_ON_START,
     start: false,
+    waitForCompletion: true,
     timeZone: env.TIMEZONE,
   });
   return cronJob;

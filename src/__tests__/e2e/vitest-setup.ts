@@ -5,6 +5,11 @@
  * The API has background sync operations that may throw errors after we've cleaned up
  * local files, but these are not actual test failures.
  */
+import { configureWorkerDataDir } from './worker-data-directory.js';
+
+configureWorkerDataDir();
+// Actual's unit-test mode skips saving sync IDs to metadata.json.
+process.env.NODE_ENV = 'production';
 
 function isActualApiRejection(reason: unknown): boolean {
   if (!(reason instanceof Error)) {

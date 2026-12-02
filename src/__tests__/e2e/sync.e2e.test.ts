@@ -15,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   E2E_CONFIG,
-  cleanupDataDir,
+  resetDataDir,
   getSyncIdMaps,
   initApi,
   listSubDirectories,
@@ -35,12 +35,11 @@ describe('E2E: actual-auto-sync Workflow', () => {
     // Wait for server to be ready
     await waitForServer();
     // Clean up any existing test data
-    await cleanupDataDir();
+    await resetDataDir();
   });
 
   afterAll(async () => {
     await shutdownApi().catch(() => {});
-    await cleanupDataDir();
   });
 
   it('should seed a test budget on the server', async () => {
@@ -56,7 +55,6 @@ describe('E2E: actual-auto-sync Workflow', () => {
     console.log(`Seeded budget: ${seeded.budgetName}`);
     console.log(`  Budget ID: ${seededBudgetId}`);
     console.log(`  Sync ID: ${seededSyncId || '(local-only)'}`);
-    console.log(`  Account ID: ${seeded.accountId}`);
     console.log(`  Uploaded to server: ${uploadedToServer}`);
 
     // Verify budget exists locally
@@ -65,7 +63,7 @@ describe('E2E: actual-auto-sync Workflow', () => {
     // If uploaded, verify it exists on the server
     if (uploadedToServer && seededSyncId) {
       const budgets = await api.getBudgets();
-      const testBudget = budgets.find((b) => b.id === seededSyncId);
+      const testBudget = budgets.find((b) => b.state === 'remote' && b.groupId === seededSyncId);
       expect(testBudget).toBeDefined();
       console.log(`Verified budget exists on server`);
     } else {
@@ -83,7 +81,6 @@ describe('E2E: actual-auto-sync Workflow', () => {
     // Verify the account we created
     const testAccount = accounts.find((a) => a.name === 'E2E Test Checking');
     expect(testAccount).toBeDefined();
-    console.log(`Found test account: ${testAccount!.name}`);
 
     // Verify local files were created
     const directories = await listSubDirectories(E2E_CONFIG.dataDir);
@@ -145,12 +142,10 @@ describe('E2E: actual-auto-sync Workflow', () => {
 // Separate test suite for error handling
 describe('E2E: Error Handling', () => {
   beforeAll(async () => {
-    await cleanupDataDir();
+    await resetDataDir();
   });
 
-  afterAll(async () => {
-    await cleanupDataDir();
-  });
+  afterAll(shutdownApi);
 
   it('should handle connection errors gracefully', async () => {
     const badConfig = {

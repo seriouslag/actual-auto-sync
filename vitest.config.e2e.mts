@@ -6,7 +6,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/__tests__/e2e/**/*.e2e.test.ts'],
-    // Setup file to intercept unhandled rejections from @actual-app/api
+    globalSetup: './src/__tests__/e2e/global-setup.ts',
     setupFiles: ['./src/__tests__/e2e/vitest-setup.ts'],
     // E2E tests need longer timeouts for server operations
     testTimeout: 60_000,

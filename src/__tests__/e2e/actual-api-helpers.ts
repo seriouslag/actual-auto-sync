@@ -110,6 +110,22 @@ export async function readBudgetMetadata(
   return JSON.parse(content);
 }
 
+// Rejected RPC calls can include arguments, credentials or account metadata.
+async function sendSimpleFinRequest(method: string, args: object): Promise<unknown> {
+  const { internal } = api as {
+    internal?: { send: (method: string, args: object) => Promise<unknown> };
+  };
+  if (!internal) {
+    throw new Error('Internal API not available - make sure @actual-app/api is initialized');
+  }
+
+  try {
+    return await internal.send(method, args);
+  } catch {
+    throw new Error(`SimpleFIN request failed: ${method}`);
+  }
+}
+
 /**
  * Link an account to SimpleFIN using the internal API.
  */
@@ -122,14 +138,7 @@ export async function linkAccountToSimpleFin(
   balance = 0,
   accountName?: string,
 ): Promise<void> {
-  const { internal } = api as {
-    internal?: { send: (method: string, args: object) => Promise<unknown> };
-  };
-  if (!internal) {
-    throw new Error('Internal API not available - make sure @actual-app/api is initialized');
-  }
-
-  await internal.send('simplefin-accounts-link', {
+  await sendSimpleFinRequest('simplefin-accounts-link', {
     externalAccount: {
       account_id: simpleFinAccountId,
       name: accountName || `SimpleFIN Account ${simpleFinAccountId}`,
@@ -147,14 +156,7 @@ export async function linkAccountToSimpleFin(
  * Set SimpleFIN credentials using the internal API.
  */
 export async function setSimpleFinCredentials(accessKey: string): Promise<void> {
-  const { internal } = api as {
-    internal?: { send: (method: string, args: object) => Promise<unknown> };
-  };
-  if (!internal) {
-    throw new Error('Internal API not available - make sure @actual-app/api is initialized');
-  }
-
-  await internal.send('secret-set', {
+  await sendSimpleFinRequest('secret-set', {
     name: 'simplefin_accessKey',
     value: accessKey,
   });
@@ -164,14 +166,7 @@ export async function setSimpleFinCredentials(accessKey: string): Promise<void> 
  * Check SimpleFIN status using the internal API.
  */
 export async function checkSimpleFinStatus(): Promise<{ configured: boolean }> {
-  const { internal } = api as {
-    internal?: { send: (method: string, args: object) => Promise<unknown> };
-  };
-  if (!internal) {
-    throw new Error('Internal API not available - make sure @actual-app/api is initialized');
-  }
-
-  return (await internal.send('simplefin-status', {})) as { configured: boolean };
+  return (await sendSimpleFinRequest('simplefin-status', {})) as { configured: boolean };
 }
 
 /**
@@ -185,14 +180,7 @@ export async function getSimpleFinAccounts(): Promise<{
     org: { id: string; name: string; domain: string };
   }[];
 }> {
-  const { internal } = api as {
-    internal?: { send: (method: string, args: object) => Promise<unknown> };
-  };
-  if (!internal) {
-    throw new Error('Internal API not available - make sure @actual-app/api is initialized');
-  }
-
-  const raw = (await internal.send('simplefin-accounts', {})) as {
+  const raw = (await sendSimpleFinRequest('simplefin-accounts', {})) as {
     accounts?: unknown;
     data?: { accounts?: unknown };
   };

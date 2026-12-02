@@ -3,3 +3,9 @@ dist/
 .env
 data
 coverage
+.env.*
+actual_budget_sync_id.txt
+actual_server_password.txt
+encryption_passwords.txt
+actual-auto-sync-data/
+e2e-data/

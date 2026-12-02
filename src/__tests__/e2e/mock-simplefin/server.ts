@@ -216,7 +216,6 @@ export function startMockSimpleFinServer(
       const accessKey = `http://${finalConfig.username}:${finalConfig.password}@localhost:${finalConfig.port}/`;
 
       console.log(`Mock SimpleFIN server started at ${url}`);
-      console.log(`Access key: ${accessKey}`);
 
       resolve({ server, url, accessKey });
     });

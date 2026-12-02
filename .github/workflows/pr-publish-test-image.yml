@@ -4,127 +4,147 @@ on:
   issue_comment:
     types: [created]
 
-concurrency:
-  group: ${{ github.workflow }}-pr-${{ github.event.issue.number }}
-  cancel-in-progress: true
+permissions: {}
 
 jobs:
-  publish-test-image:
+  authorize:
     if: |
       github.event.issue.pull_request &&
       github.event.comment.user.type != 'Bot' &&
       startsWith(github.event.comment.body, '/publish-test-image')
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      issues: write
-      pull-requests: write
+      pull-requests: read
+    outputs:
+      decision: ${{ steps.review.outputs.decision }}
+      sha: ${{ steps.review.outputs.sha }}
+      head_repository: ${{ steps.review.outputs.head_repository }}
+      image_name: ${{ steps.review.outputs.image_name }}
     steps:
-      - name: Validate commenter permission
-        id: permission
-        shell: bash
-        run: |
-          case "${{ github.event.comment.author_association }}" in
-            OWNER|MEMBER|COLLABORATOR)
-              echo "authorized=true" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "authorized=false" >> "$GITHUB_OUTPUT"
-              ;;
-          esac
-
-      - name: Reply unauthorized
-        if: steps.permission.outputs.authorized != 'true'
+      # issue_comment supplies workflow code from the default branch.
+      - name: Verify the reviewer's role and approved revision
+        id: review
         uses: actions/github-script@v9
         with:
           script: |
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: `@${context.payload.comment.user.login} only repository maintainers can publish test images.`,
+            const { comment } = context.payload;
+            const match = /^\/publish-test-image ([0-9a-fA-F]{40})$/.exec(comment.body);
+            if (!match) {
+              core.setOutput('decision', 'invalid');
+              return;
+            }
+            const { data: collaborator } = await github.rest.repos.getCollaboratorPermissionLevel({
+              ...context.repo, username: comment.user.login,
             });
+            if (collaborator.user.id !== comment.user.id || !['maintain', 'admin'].includes(collaborator.role_name)) {
+              core.setOutput('decision', 'denied');
+              return;
+            }
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: context.issue.number,
+            });
+            if (pr.state !== 'open' || !pr.head.repo?.full_name) {
+              core.setOutput('decision', 'unavailable');
+              return;
+            }
+            if (pr.head.sha !== match[1].toLowerCase()) {
+              core.setOutput('decision', 'stale');
+              return;
+            }
+            core.setOutput('sha', pr.head.sha);
+            core.setOutput('head_repository', pr.head.repo.full_name);
+            core.setOutput('image_name', `seriouslag/actual-auto-sync:pr-${context.issue.number}-${pr.head.sha.slice(0, 8)}`);
+            core.setOutput('decision', 'approved');
 
-      - name: Checkout PR head
-        if: steps.permission.outputs.authorized == 'true'
+  publish-test-image:
+    needs: authorize
+    if: |
+      needs.authorize.outputs.decision == 'approved' &&
+      needs.authorize.outputs.sha && needs.authorize.outputs.head_repository && needs.authorize.outputs.image_name
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ needs.authorize.outputs.sha && format('pr-{0}', github.event.issue.number) || format('skipped-{0}', github.run_id) }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout the approved commit
         uses: actions/checkout@v7
         with:
-          ref: refs/pull/${{ github.event.issue.number }}/head
-
-      - name: Generate test image name
-        if: steps.permission.outputs.authorized == 'true'
-        id: image
-        shell: bash
-        run: |
-          SHORT_SHA="$(git rev-parse --short=8 HEAD)"
-          IMAGE_TAG="pr-${{ github.event.issue.number }}-${SHORT_SHA}"
-          IMAGE_NAME="seriouslag/actual-auto-sync:${IMAGE_TAG}"
-          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
-          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "image_name=${IMAGE_NAME}" >> "$GITHUB_OUTPUT"
+          repository: ${{ needs.authorize.outputs.head_repository }}
+          ref: ${{ needs.authorize.outputs.sha }}
+          persist-credentials: false
 
       - name: Set up QEMU
-        if: steps.permission.outputs.authorized == 'true'
         uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        if: steps.permission.outputs.authorized == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Login to Docker Hub
-        if: steps.permission.outputs.authorized == 'true'
         uses: docker/login-action@v4
         with:
           username: seriouslag
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push test image
-        if: steps.permission.outputs.authorized == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
           push: true
           platforms: linux/amd64,linux/arm64
-          tags: ${{ steps.image.outputs.image_name }}
-          # Read-only: this job runs PR code in the default branch's cache
-          # namespace, so writing here could poison the release cache.
+          tags: ${{ needs.authorize.outputs.image_name }}
+          # The default branch also uses this cache. PR builds may only read it.
           cache-from: type=gha,scope=release
 
       - name: Build and push Alpine test image
-        if: steps.permission.outputs.authorized == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.alpine
           push: true
           platforms: linux/amd64,linux/arm64,linux/arm/v7
-          tags: ${{ steps.image.outputs.image_name }}-alpine
-          # Read-only, as above.
+          tags: ${{ needs.authorize.outputs.image_name }}-alpine
           cache-from: type=gha,scope=release-alpine
 
-      - name: Reply with published image
-        if: success() && steps.permission.outputs.authorized == 'true'
+  reply:
+    needs: [authorize, publish-test-image]
+    if: ${{ !cancelled() && needs.authorize.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Reply on the pull request
         uses: actions/github-script@v9
         env:
-          IMAGE_NAME: ${{ steps.image.outputs.image_name }}
+          DECISION: ${{ needs.authorize.outputs.decision }}
+          PUBLISH_RESULT: ${{ needs.publish-test-image.result }}
+          IMAGE_NAME: ${{ needs.authorize.outputs.image_name }}
         with:
           script: |
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: `Published test Docker images for this PR:\n\n- \`${process.env.IMAGE_NAME}\` (amd64, arm64)\n- \`${process.env.IMAGE_NAME}-alpine\` (amd64, arm64, arm/v7)`,
-            });
-
-      - name: Reply publish failure
-        if: failure() && steps.permission.outputs.authorized == 'true'
-        uses: actions/github-script@v9
-        with:
-          script: |
+            const { DECISION, PUBLISH_RESULT, IMAGE_NAME } = process.env;
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-              body: `Failed to publish test Docker image. Check workflow logs: ${runUrl}`,
-            });
+            let body;
+            switch (DECISION) {
+              case 'invalid':
+                body = 'Use `/publish-test-image <full 40-character commit SHA>` on its own line, with no other text.';
+                break;
+              case 'denied':
+                body = 'Publishing test images requires the maintain or admin repository role.';
+                break;
+              case 'unavailable':
+                body = 'Publishing requires an open pull request with an available head repository.';
+                break;
+              case 'stale':
+                body = 'That revision differs from the current PR head. Review the new commit and submit its full SHA.';
+                break;
+              case 'approved':
+                if (PUBLISH_RESULT === 'cancelled') return;
+                body = PUBLISH_RESULT === 'success'
+                  ? `Published test Docker images for this PR:\n\n- \`${IMAGE_NAME}\` (amd64, arm64)\n- \`${IMAGE_NAME}-alpine\` (amd64, arm64, arm/v7)`
+                  : `Failed to publish the test Docker images. See ${runUrl}`;
+                break;
+              default:
+                body = `Unable to verify publishing authorization. See ${runUrl}`;
+            }
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });

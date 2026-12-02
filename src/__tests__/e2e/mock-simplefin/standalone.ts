@@ -13,8 +13,6 @@ const password = process.env.MOCK_SIMPLEFIN_PASSWORD || 'test123';
 
 console.log('Starting Mock SimpleFIN Server...');
 console.log(`  Port: ${port}`);
-console.log(`  Username: ${username}`);
-console.log(`  Password: ${'*'.repeat(password.length)}`);
 
 let runningServer: Awaited<ReturnType<typeof startMockSimpleFinServer>>['server'] | null = null;
 let isShuttingDown = false;
@@ -40,10 +38,9 @@ async function shutdown(signal: string): Promise<void> {
 }
 
 startMockSimpleFinServer({ port, username, password })
-  .then(({ server, url, accessKey }) => {
+  .then(({ server, url }) => {
     runningServer = server;
     console.log(`\nServer running at ${url}`);
-    console.log(`Access key: ${accessKey}`);
     console.log('\nEndpoints:');
     console.log(`  GET ${url}/health - Health check`);
     console.log(`  GET ${url}/accounts?balances-only=1 - List accounts`);

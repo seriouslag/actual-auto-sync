@@ -19,9 +19,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   E2E_CONFIG,
-  claimSimpleFinToken,
-  cleanupDataDir,
-  fetchFreshSimpleFinToken,
+  resetDataDir,
+  getSimpleFinAccessKey,
   fetchSimpleFinAccountsWithAccessKey,
   initApi,
   listSubDirectories,
@@ -52,6 +51,15 @@ const allowFreshTokenFetch =
   process.env.SIMPLEFIN_ALLOW_TOKEN_FETCH === '1' ||
   process.env.SIMPLEFIN_ALLOW_TOKEN_FETCH === 'true';
 
+// Both suites use the same slots. Each setup token can be claimed only once.
+function accessKeyForRun(config: (typeof SIMPLEFIN_TOKENS)['token1']) {
+  let key: Promise<string> | undefined;
+  return () => (key ??= getSimpleFinAccessKey(config, allowFreshTokenFetch));
+}
+
+const firstAccessKey = accessKeyForRun(SIMPLEFIN_TOKENS.token1);
+const secondAccessKey = accessKeyForRun(SIMPLEFIN_TOKENS.token2);
+
 function hasTokenSource(tokenConfig: { setupToken?: string; accessKey?: string }): boolean {
   return Boolean(tokenConfig.accessKey || tokenConfig.setupToken);
 }
@@ -79,53 +87,6 @@ interface SimpleFINTestState {
 }
 
 /**
- * Helper to get or claim SimpleFIN access key.
- */
-async function getAccessKey(
-  tokenConfig: { setupToken?: string; accessKey?: string },
-  tokenName: string,
-): Promise<string> {
-  if (tokenConfig.accessKey) {
-    console.log(`Using pre-claimed access key from environment for ${tokenName}`);
-    return tokenConfig.accessKey;
-  }
-
-  if (tokenConfig.setupToken) {
-    console.log(`Claiming SimpleFIN token for ${tokenName} from environment...`);
-    try {
-      const accessKey = await claimSimpleFinToken(tokenConfig.setupToken);
-      console.log(`${tokenName} access key obtained from environment token`);
-      return accessKey;
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : String(error);
-      if (errorMsg.includes('403') || errorMsg.includes('410')) {
-        if (!allowFreshTokenFetch) {
-          throw new Error(
-            `Environment token for ${tokenName} was already claimed. Provide a pre-claimed SIMPLEFIN_ACCESS_KEY for this test token or set SIMPLEFIN_ALLOW_TOKEN_FETCH=1.`,
-          );
-        }
-        console.log(`Environment token for ${tokenName} already claimed, fetching fresh token...`);
-      } else {
-        throw error;
-      }
-    }
-  }
-
-  if (!allowFreshTokenFetch) {
-    throw new Error(
-      `No SimpleFIN token source configured for ${tokenName}. Provide SIMPLEFIN_ACCESS_KEY_1/2 or SIMPLEFIN_SETUP_TOKEN_1/2, or set SIMPLEFIN_ALLOW_TOKEN_FETCH=1.`,
-    );
-  }
-
-  console.log(`Fetching fresh SimpleFIN token for ${tokenName}...`);
-  const freshToken = await fetchFreshSimpleFinToken();
-  console.log(`Claiming fresh token for ${tokenName}...`);
-  const accessKey = await claimSimpleFinToken(freshToken);
-  console.log(`${tokenName} access key obtained from fresh token`);
-  return accessKey;
-}
-
-/**
  * Test Suite: SimpleFIN Token and Account Fetching
  *
  * Tests the core SimpleFIN integration: fetching tokens, claiming them,
@@ -140,24 +101,15 @@ describeLiveSimpleFin('E2E: SimpleFIN Token and Account Integration', () => {
     console.log('SimpleFIN Token and Account Integration Tests');
     console.log('='.repeat(60));
 
-    // Get SimpleFIN access keys - fetch fresh tokens if needed
-    try {
-      const accessKey1 = await getAccessKey(SIMPLEFIN_TOKENS.token1, 'token1');
-      const result1 = await fetchSimpleFinAccountsWithAccessKey(accessKey1);
-      token1State = { accessKey: accessKey1, accounts: result1.accounts };
-      console.log(`Token 1: ${result1.accounts.length} accounts available`);
-    } catch (error) {
-      console.error('Failed to get token 1:', error);
-    }
+    const accessKey1 = await firstAccessKey();
+    const result1 = await fetchSimpleFinAccountsWithAccessKey(accessKey1);
+    token1State = { accessKey: accessKey1, accounts: result1.accounts };
+    console.log(`Token 1: ${result1.accounts.length} accounts available`);
 
-    try {
-      const accessKey2 = await getAccessKey(SIMPLEFIN_TOKENS.token2, 'token2');
-      const result2 = await fetchSimpleFinAccountsWithAccessKey(accessKey2);
-      token2State = { accessKey: accessKey2, accounts: result2.accounts };
-      console.log(`Token 2: ${result2.accounts.length} accounts available`);
-    } catch (error) {
-      console.error('Failed to get token 2:', error);
-    }
+    const accessKey2 = await secondAccessKey();
+    const result2 = await fetchSimpleFinAccountsWithAccessKey(accessKey2);
+    token2State = { accessKey: accessKey2, accounts: result2.accounts };
+    console.log(`Token 2: ${result2.accounts.length} accounts available`);
   });
 
   afterAll(async () => {
@@ -167,66 +119,31 @@ describeLiveSimpleFin('E2E: SimpleFIN Token and Account Integration', () => {
   });
 
   it('should fetch fresh token and retrieve accounts for token 1', async () => {
-    expect(token1State).not.toBeNull();
-    expect(token1State!.accessKey).toBeDefined();
-    expect(token1State!.accounts.length).toBeGreaterThan(0);
-
-    console.log('Token 1 accounts:');
-    for (const account of token1State!.accounts) {
-      console.log(`  - ${account.name}: ${account.balance} ${account.currency || 'USD'}`);
-      console.log(`    Org: ${account.org.name}`);
-    }
+    expect(Boolean(token1State?.accessKey)).toBe(true);
+    expect(token1State?.accounts.length ?? 0).toBeGreaterThan(0);
   });
 
   it('should fetch fresh token and retrieve accounts for token 2', async () => {
-    expect(token2State).not.toBeNull();
-    expect(token2State!.accessKey).toBeDefined();
-    expect(token2State!.accounts.length).toBeGreaterThan(0);
-
-    console.log('Token 2 accounts:');
-    for (const account of token2State!.accounts) {
-      console.log(`  - ${account.name}: ${account.balance} ${account.currency || 'USD'}`);
-      console.log(`    Org: ${account.org.name}`);
-    }
+    expect(Boolean(token2State?.accessKey)).toBe(true);
+    expect(token2State?.accounts.length ?? 0).toBeGreaterThan(0);
   });
 
   it('should have valid access keys for each token', async () => {
-    expect(token1State).not.toBeNull();
-    expect(token2State).not.toBeNull();
-
-    // Both tokens should have valid access keys
-    expect(token1State!.accessKey).toContain('https://');
-    expect(token2State!.accessKey).toContain('https://');
-
-    // Note: SimpleFIN demo tokens may return the same demo credentials
-    // This is expected behavior for the demo system
-    console.log('Both tokens have valid access keys');
-    console.log(`  Token 1: ${token1State!.accessKey.substring(0, 50)}...`);
-    console.log(`  Token 2: ${token2State!.accessKey.substring(0, 50)}...`);
+    expect(token1State?.accessKey.startsWith('https://')).toBe(true);
+    expect(token2State?.accessKey.startsWith('https://')).toBe(true);
   });
 
   it('should return demo accounts from SimpleFIN', async () => {
-    expect(token1State).not.toBeNull();
-
-    // Demo accounts should include specific account types
-    const accountNames = token1State!.accounts.map((a) => a.name);
-    console.log(`Available accounts: ${accountNames.join(', ')}`);
-
-    // SimpleFIN demo accounts typically include Savings and Checking
-    const hasMultipleAccounts = token1State!.accounts.length >= 2;
-    expect(hasMultipleAccounts).toBe(true);
+    // SimpleFIN demo accounts typically include Savings and Checking.
+    expect(token1State?.accounts.length ?? 0).toBeGreaterThanOrEqual(2);
   });
 
   it('should include organization info in account data', async () => {
-    expect(token1State).not.toBeNull();
-
+    expect(Boolean(token1State)).toBe(true);
     for (const account of token1State!.accounts) {
-      expect(account.org).toBeDefined();
-      expect(account.org.id).toBeDefined();
-      expect(account.org.name).toBeDefined();
+      expect(Boolean(account.org?.id)).toBe(true);
+      expect(Boolean(account.org?.name)).toBe(true);
     }
-
-    console.log('All accounts have valid organization info');
   });
 });
 
@@ -251,20 +168,15 @@ describeLiveSimpleFin('E2E: Multi-Budget with SimpleFIN Configuration', () => {
     console.log('='.repeat(60));
 
     await waitForServer();
-    await cleanupDataDir();
+    await resetDataDir();
 
-    try {
-      accessKey1 = await getAccessKey(SIMPLEFIN_TOKENS.token1, 'budget1');
-      accessKey2 = await getAccessKey(SIMPLEFIN_TOKENS.token2, 'budget2');
-      await initApi();
-    } catch (error) {
-      console.error('Failed to initialize:', error);
-    }
+    accessKey1 = await firstAccessKey();
+    accessKey2 = await secondAccessKey();
+    await initApi();
   });
 
   afterAll(async () => {
     await shutdownApi().catch(() => {});
-    await cleanupDataDir();
     console.log('='.repeat(60));
     console.log('Multi-Budget Tests Complete');
     console.log('='.repeat(60));
@@ -290,13 +202,8 @@ describeLiveSimpleFin('E2E: Multi-Budget with SimpleFIN Configuration', () => {
 
     // Get budget ID from metadata (no server upload needed for local testing)
     const directories = await listSubDirectories(E2E_CONFIG.dataDir);
-    console.log(`Data directory: ${E2E_CONFIG.dataDir}`);
-    console.log(`Found directories: ${directories.join(', ')}`);
-    console.log(`Looking for directory starting with: ${budget1Name}`);
-
     const budgetDir = directories.find((d) => d.startsWith(budget1Name));
-    console.log(`Found budget dir: ${budgetDir}`);
-    expect(budgetDir).toBeDefined();
+    expect(Boolean(budgetDir)).toBe(true);
 
     const metadata = await readBudgetMetadata(E2E_CONFIG.dataDir, budgetDir!);
     budget1Id = metadata.id; // Use local budget ID
@@ -304,14 +211,9 @@ describeLiveSimpleFin('E2E: Multi-Budget with SimpleFIN Configuration', () => {
     // Set SimpleFIN credentials for this budget
     await setSimpleFinCredentials(accessKey1);
 
-    console.log(`Budget 1 created:`);
-    console.log(`  Name: ${budget1Name}`);
-    console.log(`  Local ID: ${budget1Id}`);
-    console.log(`  Account: ${createdAccountId}`);
-    console.log(`  SimpleFIN configured: ${firstAccount.name}`);
-
-    expect(budget1Id).toBeDefined();
-    expect(createdAccountId).toBeDefined();
+    console.log('Budget 1 configured with SimpleFIN');
+    expect(Boolean(budget1Id)).toBe(true);
+    expect(Boolean(createdAccountId)).toBe(true);
   });
 
   it('should create Budget 2 with different SimpleFIN token', async () => {
@@ -336,13 +238,8 @@ describeLiveSimpleFin('E2E: Multi-Budget with SimpleFIN Configuration', () => {
 
     // Get budget ID from metadata (no server upload needed for local testing)
     const directories = await listSubDirectories(E2E_CONFIG.dataDir);
-    console.log(`Data directory: ${E2E_CONFIG.dataDir}`);
-    console.log(`Found directories: ${directories.join(', ')}`);
-    console.log(`Looking for directory starting with: ${budget2Name}`);
-
     const budgetDir = directories.find((d) => d.startsWith(budget2Name));
-    console.log(`Found budget dir: ${budgetDir}`);
-    expect(budgetDir).toBeDefined();
+    expect(Boolean(budgetDir)).toBe(true);
 
     const metadata = await readBudgetMetadata(E2E_CONFIG.dataDir, budgetDir!);
     budget2Id = metadata.id; // Use local budget ID
@@ -350,14 +247,9 @@ describeLiveSimpleFin('E2E: Multi-Budget with SimpleFIN Configuration', () => {
     // Set SimpleFIN credentials for this budget (different token)
     await setSimpleFinCredentials(accessKey2);
 
-    console.log(`Budget 2 created:`);
-    console.log(`  Name: ${budget2Name}`);
-    console.log(`  Local ID: ${budget2Id}`);
-    console.log(`  Account: ${createdAccountId}`);
-    console.log(`  SimpleFIN configured: ${selectedAccount.name}`);
-
-    expect(budget2Id).toBeDefined();
-    expect(createdAccountId).toBeDefined();
+    console.log('Budget 2 configured with SimpleFIN');
+    expect(Boolean(budget2Id)).toBe(true);
+    expect(Boolean(createdAccountId)).toBe(true);
   });
 
   it('should have different IDs for each budget', async () => {
@@ -366,24 +258,15 @@ describeLiveSimpleFin('E2E: Multi-Budget with SimpleFIN Configuration', () => {
       return;
     }
 
-    expect(budget1Id).not.toBe(budget2Id);
+    expect(budget1Id !== budget2Id).toBe(true);
     console.log('Verified: Each budget has a unique ID');
-    console.log(`  Budget 1: ${budget1Id}`);
-    console.log(`  Budget 2: ${budget2Id}`);
   });
 
   it('should have two budget directories in data folder', async () => {
     const directories = await listSubDirectories(E2E_CONFIG.dataDir);
 
-    const budget1Dir = directories.find((d) => d.includes('e2e-budget-1'));
-    const budget2Dir = directories.find((d) => d.includes('e2e-budget-2'));
-
-    expect(budget1Dir).toBeDefined();
-    expect(budget2Dir).toBeDefined();
-
-    console.log('Both budget directories created:');
-    console.log(`  ${budget1Dir}`);
-    console.log(`  ${budget2Dir}`);
+    expect(directories.some((d) => d.includes('e2e-budget-1'))).toBe(true);
+    expect(directories.some((d) => d.includes('e2e-budget-2'))).toBe(true);
   });
 });
 
@@ -393,13 +276,12 @@ describeLiveSimpleFin('E2E: Multi-Budget with SimpleFIN Configuration', () => {
 describe('E2E: SimpleFIN Error Handling', () => {
   beforeAll(async () => {
     await waitForServer();
-    await cleanupDataDir();
+    await resetDataDir();
     await initApi();
   });
 
   afterAll(async () => {
     await shutdownApi().catch(() => {});
-    await cleanupDataDir();
   });
 
   it('should handle invalid SimpleFIN access key URL format', async () => {

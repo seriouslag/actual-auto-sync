@@ -67,7 +67,7 @@ services:
     environment:
       - ACTUAL_SERVER_URL=http://actual-server:5006
       - ACTUAL_SERVER_PASSWORD=test-password-e2e
-      - ACTUAL_DATA_DIR=/app/e2e-data
+      - E2E_DATA_DIR_PARENT=/app/e2e-data
       # Mock SimpleFIN config (for mock server tests)
       - MOCK_SIMPLEFIN_PORT=8080
       - MOCK_SIMPLEFIN_URL=http://mock-simplefin:8080
@@ -86,9 +86,8 @@ services:
       - SIMPLEFIN_SETUP_TOKEN_2=${SIMPLEFIN_SETUP_TOKEN_2:-}
       - SIMPLEFIN_ACCESS_KEY_1=${SIMPLEFIN_ACCESS_KEY_1:-}
       - SIMPLEFIN_ACCESS_KEY_2=${SIMPLEFIN_ACCESS_KEY_2:-}
-    volumes:
-      - e2e-data:/app/e2e-data
+    tmpfs:
+      - /app/e2e-data
 
 volumes:
   actual-data:
-  e2e-data:

@@ -87,7 +87,7 @@ describe.skipIf(!APPRISE_URL)('E2E: Apprise notifications', () => {
     const saved = await apprise(`/add/${CONFIG_KEY}`, {
       urls: `json://${CALLBACK_HOST}:${address.port}/`,
     });
-    expect(saved.status).toBe(200);
+    expect(saved.ok, `add returned ${saved.status}`).toBe(true);
 
     // env.ts validates process.env on import, so configure it before loading the module.
     process.env.NOTIFICATION_URL = `${APPRISE_URL}/notify/${CONFIG_KEY}`;
@@ -128,7 +128,8 @@ describe.skipIf(!APPRISE_URL)('E2E: Apprise notifications', () => {
 
   it('logs a warning without throwing when the Apprise configuration is missing', async () => {
     const removed = await apprise(`/del/${CONFIG_KEY}`, {});
-    expect(removed.status).toBe(200);
+    // Apprise answers 200 or 204 depending on version; any 2xx means it was removed.
+    expect(removed.ok, `del returned ${removed.status}`).toBe(true);
 
     await expect(notifySyncResult(result('failure'))).resolves.toBeUndefined();
 

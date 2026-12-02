@@ -24,7 +24,7 @@ Scope covers the six findings from the review of `ff23d7cf4d4b`. PR image author
 - [x] Parse exactly `/publish-test-image <full commit SHA>` in trusted workflow code. Treat the body as data. Query the comment author's effective GitHub `role_name` and the open PR head. Permit the built-in `maintain` and `admin` roles. Fail closed on lookup errors, stale revisions, and malformed input.
 - [x] Only the publishing job enters per-PR concurrency and receives the registry credential. Check out the approved repository and full SHA with read-only repository permissions and persisted credentials disabled. Derive both existing PR test image tags from that revision. Put comment replies in a separate job and document the new command and policy.
 - [x] Test parsing and authorization with API-shaped mock responses, including metacharacters, write-only and custom roles, and API failure. Parse the workflow YAML to check concurrency, permissions, and SHA propagation to checkout and both tags. Run actionlint.
-- [ ] Hosted follow-up: exercise a fork PR on GitHub with registry pushes disabled.
+- [x] A read-only hosted run retrieved merged fork PR #78, checked out its approved SHA, verified HEAD, and built from its manifest with registry pushes disabled. The authorization tests exercise the open-PR policy separately. [Hosted dry run](https://github.com/seriouslag/actual-auto-sync/actions/runs/46829284652)
 
 ### 5. Serialize cron syncs within a service process
 
@@ -35,9 +35,9 @@ Scope covers the six findings from the review of `ff23d7cf4d4b`. PR image author
 
 - [x] Run `pnpm check`, `pnpm test:coverage`, the mock-backed Compose E2E suite, the Docker context regression, local image builds, and workflow lint. Record environment-specific gaps.
 
-Local verification passed on Linux/amd64. The unit suite passed all 202 tests. Compose passed 35 tests including the downloaded-budget regression and skipped nine opt-in SimpleFIN cases. A separate run of the multi-budget file passed all 12 tests using synthetic SimpleFIN responses and one-time tokens. All four images built locally. Both production images ran as UID 1000 and loaded SQLite. Actionlint passed for both edited workflows. Lint reported warnings. Hosted workflow behavior and ARM images remain for CI.
+Local verification passed on Linux/amd64. The unit suite passed all 202 tests. Compose passed 35 tests including the downloaded-budget regression and skipped nine opt-in SimpleFIN cases. A separate run of the multi-budget file passed all 12 tests using synthetic SimpleFIN responses and one-time tokens. All four images built locally. Both production images ran as UID 1000 and loaded SQLite. Actionlint passed for both edited workflows. Lint reported warnings. The hosted dry run passed. The PR image job exercises the ARM builds.
 
 ### Unresolved questions
 
 - Does any custom role or write-level collaborator require publishing access? The implementation defaults to maintain and admin.
-- Were real SimpleFIN credentials used in shared logs? That determines whether the owner needs to rotate them.
+- The review of 179 retained main and PR workflow run logs since 2026-09-03 found 152 explicit live-suite skips and 27 runs without a conclusive marker. None contained the known live-suite logging markers. Exposure in developer or separately shared logs remains unknown. Rotate any real key known to have appeared there.

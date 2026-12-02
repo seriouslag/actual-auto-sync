@@ -39,11 +39,6 @@
       "schedule": ["every weekend"]
     },
     {
-      "description": "pnpm 12+ ships only native binaries and has no 32-bit ARM build, which the arm/v7 Alpine image needs. Stay on pnpm 11 until that changes.",
-      "matchPackageNames": ["pnpm"],
-      "allowedVersions": "<12"
-    },
-    {
       "description": "Follow the Node.js major that Actual Budget uses (its .nvmrc, currently v24) and take the latest release in that line for the Debian images and CI. Do not move to a newer major (e.g. 26) until Actual does; then bump this major and the @types/node rule below together. The Alpine image installs Alpine's nodejs package unpinned (as Actual does), which tracks the same major within the Alpine branch; exact apk pins break builds once Alpine replaces the package.",
       "matchDepNames": ["node"],
       "allowedVersions": "/^24\\./"

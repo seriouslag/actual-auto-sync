@@ -4,35 +4,68 @@
 # own nodejs package is (the same way Actual Budget ships its arm/v7 image), so
 # this variant covers amd64, arm64 and arm/v7. The default Debian image is
 # built from `Dockerfile`.
-FROM alpine:3.24 AS base
+#
+# pnpm 12 ships only native binaries and has none for 32-bit ARM, so pnpm runs
+# only in the stages pinned to the build machine's platform ($BUILDPLATFORM).
+# Their output is CPU-independent (JavaScript, plus the target's optional
+# packages selected with --cpu/--os/--libc); only better-sqlite3's native
+# addon is compiled on the target platform, in the `native` stage.
+FROM alpine:3.24 AS runtime
+RUN apk add --no-cache nodejs
 WORKDIR /app
 
-FROM base AS build
-# npm only to install corepack (Alpine does not package it) and node-gyp;
-# python3/make/g++ to compile better-sqlite3 where it has no prebuild (arm/v7).
-RUN apk add --no-cache nodejs npm python3 make g++
+# Build-machine stage with pnpm (via corepack, pinned by "packageManager").
+FROM --platform=$BUILDPLATFORM alpine:3.24 AS pnpm
+# npm only to install corepack, which Alpine does not package.
+RUN apk add --no-cache nodejs npm
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN npm install --global corepack node-gyp@12 && corepack enable
-# Install from the dependency manifests alone so these layers (including the
-# slow arm/v7 SQLite compile below) are reused from cache until dependencies change.
+RUN npm install --global corepack && corepack enable
+WORKDIR /app
+# Install from the dependency manifests alone so the install layers are reused
+# from cache until dependencies change.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN --mount=type=cache,id=pnpm-alpine,target=/pnpm/store pnpm install --frozen-lockfile
-# better-sqlite3 13 bundles prebuilt binaries only for x64/arm64 and opts out
-# of install-time builds (`gypfile: false`), so pnpm never compiles it. Build it
-# from source where its own loader finds no prebuild for this platform (arm/v7).
+
+# Compile TypeScript. The emitted JavaScript is the same for every platform.
+FROM pnpm AS build
+RUN --mount=type=cache,id=pnpm-alpine,target=/pnpm/store \
+  pnpm install --frozen-lockfile --ignore-scripts
+COPY . .
+RUN pnpm run build
+
+# Production dependencies for the target platform. Install scripts are skipped:
+# the only production package with a native addon is better-sqlite3, which
+# opts out of install-time builds anyway (`gypfile: false`).
+FROM pnpm AS prod-deps
+ARG TARGETARCH
+RUN --mount=type=cache,id=pnpm-alpine,target=/pnpm/store \
+  case "${TARGETARCH}" in \
+    amd64) cpu=x64 ;; \
+    arm64) cpu=arm64 ;; \
+    arm) cpu=arm ;; \
+    *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+  esac \
+  && pnpm install --frozen-lockfile --prod --ignore-scripts \
+    --os=linux --cpu="${cpu}" --libc=musl
+
+# Target-platform stage: better-sqlite3 13 bundles prebuilt binaries only for
+# x64/arm64. Compile it from source where its own loader finds no prebuild for
+# this platform (arm/v7); the toolchain is installed only in that case, and the
+# final image copies just node_modules from here.
+FROM runtime AS native
+COPY --from=prod-deps /app/node_modules ./node_modules
 RUN cd node_modules/better-sqlite3 \
   && if node -e "process.exit(require('./lib/binding.js').getPrebuildPath() ? 0 : 1)"; then \
     echo "better-sqlite3: using the bundled prebuild"; \
   else \
-    node-gyp rebuild --release; \
-  fi
-COPY . .
-RUN pnpm run build
+    apk add --no-cache npm python3 make g++ \
+    && npm install --global node-gyp@12 \
+    && node-gyp rebuild --release; \
+  fi \
+  && node -e "new (require('better-sqlite3'))(':memory:').close()"
 
 
-FROM base
-RUN apk add --no-cache nodejs
+FROM runtime
 
 # UID/GID of the runtime user. Override at build time to match a host user, e.g.
 # `docker build -f Dockerfile.alpine --build-arg APP_UID=1001 --build-arg APP_GID=1001 .`
@@ -44,7 +77,7 @@ RUN group="$(getent group "${APP_GID}" | cut -d: -f1)" \
   && if [ -z "${group}" ]; then addgroup -g "${APP_GID}" node && group=node; fi \
   && adduser -D -H -s /sbin/nologin -u "${APP_UID}" -G "${group}" node
 
-COPY --from=build --chown=${APP_UID}:${APP_GID} /app/node_modules /app/node_modules
+COPY --from=native --chown=${APP_UID}:${APP_GID} /app/node_modules /app/node_modules
 # package.json marks dist/ as ES modules ("type": "module").
 COPY --from=build --chown=${APP_UID}:${APP_GID} /app/package.json /app/package.json
 COPY --from=build --chown=${APP_UID}:${APP_GID} /app/dist /app/dist

@@ -10,12 +10,12 @@
 # Their output is CPU-independent (JavaScript, plus the target's optional
 # packages selected with --cpu/--os/--libc); only better-sqlite3's native
 # addon is compiled on the target platform, in the `native` stage.
-FROM alpine:3.24 AS runtime
+FROM alpine:3.25 AS runtime
 RUN apk add --no-cache nodejs
 WORKDIR /app
 
 # Build-machine stage with pnpm (via corepack, pinned by "packageManager").
-FROM --platform=$BUILDPLATFORM alpine:3.24 AS pnpm
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS pnpm
 # npm only to install corepack, which Alpine does not package.
 RUN apk add --no-cache nodejs npm
 ENV PNPM_HOME="/pnpm"

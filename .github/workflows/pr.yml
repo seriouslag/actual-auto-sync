@@ -19,7 +19,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
 
       - name: Install pnpm
         # No `version:` — the action reads `packageManager` from package.json,
@@ -98,7 +98,7 @@ jobs:
       # the GitHub Actions cache backend (build-push-action exports them itself).
       - name: Expose GitHub Actions runtime for the build cache
         # Third-party action that handles the runtime token: pinned by commit SHA.
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Build and verify production images
         env:

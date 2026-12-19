@@ -33,7 +33,7 @@
     "@actual-app/crdt": "^3.1.4",
     "@t3-oss/env-core": "^0.13.11",
     "better-sqlite3": "^13.2.0",
-    "cron": "^4.4.2",
+    "cron": "^5.0.0",
     "cronstrue": "^3.54.0",
     "dotenv": "^18.0.10",
     "luxon": "^3.7.2",

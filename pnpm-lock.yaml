@@ -198,8 +198,8 @@ importers:
         specifier: ^13.2.0
         version: 13.2.0
       cron:
-        specifier: ^4.4.2
-        version: 4.4.2
+        specifier: ^5.0.1
+        version: 5.0.1
       cronstrue:
         specifier: ^3.54.0
         version: 3.54.0
@@ -1029,8 +1029,8 @@ packages:
   compare-versions@6.1.1:
     resolution: {integrity: sha512-4hm4VPpIecmlg59CHXnRDnqGplJFrbLG4aFEl5vl6cK1u76ws3LLvX7ikFnTDl5vo39sjWD6AaDPYodJp/NNHg==}
 
-  cron@4.4.2:
-    resolution: {integrity: sha512-sXlg/D5CdX7M4q3isDCbBD3XCHXExr3yBFwfZ1xaSe/IUVd3DmsnVzeSRjLlJeohbK+j4UtdKmY9k735RMl5XQ==}
+  cron@5.0.1:
+    resolution: {integrity: sha512-egn1Nv5+iyg513+12gPIWUTBN2iuB22P2kBDIWWKui4fQseWUnqHTFvy2sndT5eXqtMgwmh9QHS/1jkojnlIwA==}
     engines: {node: '>=18.x'}
 
   cronstrue@3.54.0:
@@ -1991,7 +1991,7 @@ snapshots:
 
   compare-versions@6.1.1: {}
 
-  cron@4.4.2:
+  cron@5.0.1:
     dependencies:
       '@types/luxon': 3.7.6
       luxon: 3.7.2

@@ -8,6 +8,7 @@
  * - GET /accounts?balances-only=1 → Returns account list for discovery
  * - GET /accounts?account=X&start-date=Y&pending=1 → Returns transactions
  */
+import { randomUUID } from 'node:crypto';
 import * as http from 'node:http';
 import { URL } from 'node:url';
 
@@ -25,11 +26,13 @@ export interface MockSimpleFinConfig {
   password: string;
 }
 
-const DEFAULT_CONFIG: MockSimpleFinConfig = {
-  port: 8080,
-  username: 'test',
-  password: 'test123',
-};
+function resolveConfig(config: Partial<MockSimpleFinConfig>): MockSimpleFinConfig {
+  return {
+    port: config.port ?? 8080,
+    username: config.username ?? 'test',
+    password: config.password || randomUUID(),
+  };
+}
 
 /**
  * Validates Basic Auth credentials from the Authorization header
@@ -111,10 +114,7 @@ function formatAccountResponse(
 /**
  * Handles GET /accounts requests
  */
-function handleAccountsRequest(
-  url: URL,
-  _config: MockSimpleFinConfig,
-): { status: number; body: object } {
+function handleAccountsRequest(url: URL): { status: number; body: object } {
   const balancesOnly = url.searchParams.get('balances-only') === '1';
   const accountIds = url.searchParams.getAll('account');
   const startDateParam = url.searchParams.get('start-date');
@@ -146,57 +146,49 @@ function handleAccountsRequest(
   };
 }
 
-/**
- * Creates and starts the mock SimpleFIN server
- */
+function handleRequest(req: http.IncomingMessage, config: MockSimpleFinConfig) {
+  const url = URL.parse(req.url || '/', 'http://localhost');
+  if (!url) {
+    return { status: 400, body: { error: 'Bad request' } };
+  }
+  if (url.pathname === '/health') {
+    return { status: 200, body: { status: 'ok' } };
+  }
+  if (!validateAuth(req.headers.authorization, config)) {
+    return { status: 403, body: { error: 'Forbidden' } };
+  }
+
+  // Actual server can request `//accounts` when access keys include a trailing slash.
+  // In Docker this can normalize to `/`, so we accept all equivalent account paths.
+  const isAccountsPath =
+    url.pathname === '/' ||
+    url.pathname === '/accounts' ||
+    url.pathname === '//accounts' ||
+    url.pathname === '/simplefin/accounts' ||
+    url.pathname === '/simplefin//accounts';
+
+  if (req.method === 'GET' && isAccountsPath) {
+    return handleAccountsRequest(url);
+  }
+  return { status: 404, body: { error: 'Not found' } };
+}
+
 export function createMockSimpleFinServer(config: Partial<MockSimpleFinConfig> = {}): http.Server {
-  const finalConfig = { ...DEFAULT_CONFIG, ...config };
+  const finalConfig = resolveConfig(config);
 
-  const server = http.createServer((req, res) => {
-    // Parse the URL
-    const url = new URL(req.url || '/', `http://localhost:${finalConfig.port}`);
-
-    // Set CORS headers for local development
+  return http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'application/json');
 
-    // Health check endpoint
-    if (url.pathname === '/health') {
-      res.writeHead(200);
-      res.end(JSON.stringify({ status: 'ok' }));
-      return;
+    try {
+      const { status, body } = handleRequest(req, finalConfig);
+      res.statusCode = status;
+      res.end(JSON.stringify(body));
+    } catch {
+      res.statusCode = 500;
+      res.end(JSON.stringify({ error: 'Internal server error' }));
     }
-
-    // Validate authentication
-    if (!validateAuth(req.headers.authorization, finalConfig)) {
-      res.writeHead(403);
-      res.end(JSON.stringify({ error: 'Forbidden' }));
-      return;
-    }
-
-    // Actual server can request `//accounts` when access keys include a trailing slash.
-    // In Docker this can normalize to `/`, so we accept all equivalent account paths.
-    const isAccountsPath =
-      url.pathname === '/' ||
-      url.pathname === '/accounts' ||
-      url.pathname === '//accounts' ||
-      url.pathname === '/simplefin/accounts' ||
-      url.pathname === '/simplefin//accounts';
-
-    // Route requests
-    if (req.method === 'GET' && isAccountsPath) {
-      const result = handleAccountsRequest(url, finalConfig);
-      res.writeHead(result.status);
-      res.end(JSON.stringify(result.body));
-      return;
-    }
-
-    // Unknown endpoint
-    res.writeHead(404);
-    res.end(JSON.stringify({ error: 'Not found' }));
   });
-
-  return server;
 }
 
 /**
@@ -205,19 +197,25 @@ export function createMockSimpleFinServer(config: Partial<MockSimpleFinConfig> =
 export function startMockSimpleFinServer(
   config: Partial<MockSimpleFinConfig> = {},
 ): Promise<{ server: http.Server; url: string; accessKey: string }> {
-  const finalConfig = { ...DEFAULT_CONFIG, ...config };
+  const finalConfig = resolveConfig(config);
   const server = createMockSimpleFinServer(finalConfig);
 
   return new Promise((resolve, reject) => {
     server.on('error', reject);
 
     server.listen(finalConfig.port, () => {
-      const url = `http://localhost:${finalConfig.port}`;
-      const accessKey = `http://${finalConfig.username}:${finalConfig.password}@localhost:${finalConfig.port}/`;
+      // When tests request port 0, report the port assigned by the OS.
+      const address = server.address();
+      const port = address && typeof address === 'object' ? address.port : finalConfig.port;
+      const url = `http://localhost:${port}`;
 
       console.log(`Mock SimpleFIN server started at ${url}`);
 
-      resolve({ server, url, accessKey });
+      resolve({
+        server,
+        url,
+        accessKey: `http://${finalConfig.username}:${finalConfig.password}@localhost:${port}/`,
+      });
     });
   });
 }

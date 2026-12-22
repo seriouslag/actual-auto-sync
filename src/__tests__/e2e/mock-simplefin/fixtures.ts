@@ -246,14 +246,14 @@ export function getAllAccounts(): MockAccount[] {
  * Get account by ID
  */
 export function getAccountById(id: string): MockAccount | undefined {
-  return accounts[id];
+  return Object.hasOwn(accounts, id) ? accounts[id] : undefined;
 }
 
 /**
  * Get transactions for an account, optionally filtered by start date
  */
 export function getTransactionsForAccount(accountId: string, startDate?: Date): MockTransaction[] {
-  const accountTransactions = transactions[accountId] || [];
+  const accountTransactions = Object.hasOwn(transactions, accountId) ? transactions[accountId] : [];
 
   if (!startDate) {
     return accountTransactions;

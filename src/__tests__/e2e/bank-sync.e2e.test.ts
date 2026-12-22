@@ -19,6 +19,7 @@ import {
   daysAgo,
   getSyncIdMaps,
   getMockSimpleFinAccounts,
+  getMockSimpleFinAccessKey,
   initApi,
   linkAccountToSimpleFin,
   listSubDirectories,
@@ -474,7 +475,7 @@ describe('E2E: SimpleFIN with Actual Budget Server', () => {
     }
 
     // Link seeded account to mock SimpleFIN account
-    const simpleFinAccessKey = process.env.MOCK_SIMPLEFIN_ACCESS_KEY || mockServerContext.accessKey;
+    const simpleFinAccessKey = getMockSimpleFinAccessKey() ?? mockServerContext.accessKey;
     await setSimpleFinCredentials(simpleFinAccessKey);
     const parsedBalance = Number(mockAccount.balance);
     const normalizedBalance = Number.isFinite(parsedBalance) ? parsedBalance : 0;
@@ -549,7 +550,7 @@ describe('E2E: Multi-Budget duplicate regression (issue #64)', () => {
   };
 
   beforeAll(async () => {
-    let sharedAccessKey = process.env.MOCK_SIMPLEFIN_ACCESS_KEY || '';
+    let sharedAccessKey = getMockSimpleFinAccessKey();
     if (!sharedAccessKey) {
       const context = await startMockSimpleFinServer({ port: 9006 });
       mockServerContext = context;

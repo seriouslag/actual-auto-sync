@@ -9,7 +9,10 @@ import { startMockSimpleFinServer, stopMockSimpleFinServer } from './server.js';
 
 const port = Number.parseInt(process.env.MOCK_SIMPLEFIN_PORT || '8080', 10);
 const username = process.env.MOCK_SIMPLEFIN_USERNAME || 'test';
-const password = process.env.MOCK_SIMPLEFIN_PASSWORD || 'test123';
+const password = process.env.MOCK_SIMPLEFIN_PASSWORD;
+if (!password) {
+  throw new Error('MOCK_SIMPLEFIN_PASSWORD is required for the standalone mock server');
+}
 
 console.log('Starting Mock SimpleFIN Server...');
 console.log(`  Port: ${port}`);

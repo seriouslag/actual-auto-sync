@@ -6,11 +6,11 @@ services:
       context: .
       dockerfile: Dockerfile.mock-simplefin
     ports:
-      - '8080:8080'
+      - '127.0.0.1:8080:8080'
     environment:
       - MOCK_SIMPLEFIN_PORT=8080
       - MOCK_SIMPLEFIN_USERNAME=test
-      - MOCK_SIMPLEFIN_PASSWORD=test123
+      - MOCK_SIMPLEFIN_PASSWORD
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://localhost:8080/health']
       interval: 5s
@@ -69,9 +69,8 @@ services:
       - ACTUAL_SERVER_PASSWORD=test-password-e2e
       - E2E_DATA_DIR_PARENT=/app/e2e-data
       # Mock SimpleFIN config (for mock server tests)
-      - MOCK_SIMPLEFIN_PORT=8080
       - MOCK_SIMPLEFIN_URL=http://mock-simplefin:8080
-      - MOCK_SIMPLEFIN_ACCESS_KEY=http://test:test123@mock-simplefin:8080/
+      - MOCK_SIMPLEFIN_PASSWORD
       # Apprise API, and the hostname Apprise uses to reach the tests' notification receiver
       - APPRISE_URL=http://apprise:8000
       - APPRISE_CALLBACK_HOST=e2e-tests

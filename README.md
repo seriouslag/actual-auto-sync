@@ -415,6 +415,8 @@ pnpm format           # Format with oxfmt
 pnpm check            # lint + format check + build
 ```
 
+`pnpm test:e2e:docker` generates a fresh mock SimpleFIN password for each run. If you start the mock directly with Docker or Compose, export a URL-safe `MOCK_SIMPLEFIN_PASSWORD` first. For example, run `export MOCK_SIMPLEFIN_PASSWORD="$(node -p 'crypto.randomUUID()')"` in your shell. Compose publishes the mock on `127.0.0.1:8080`.
+
 `pnpm test:watchgoose` creates a temporary Watchgoose check with no alert channels, drives the heartbeat client through start, a full success, and a partial run, then deletes the check. Set `WATCHGOOSE_API_KEY` to a read-write project key. `WATCHGOOSE_API_URL` is optional and defaults to `https://watchgoose.com`. GitHub Actions runs this every Monday at 16:17 UTC from the `WATCHGOOSE_API_KEY` secret and the optional `WATCHGOOSE_API_URL` variable. You can also run the "Watchgoose integration" workflow by hand. Pull requests and the main deploy workflow do not run it.
 
 ### Running with Docker (build locally)

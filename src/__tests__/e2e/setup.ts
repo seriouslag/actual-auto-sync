@@ -266,15 +266,6 @@ export {
   type MockTransaction,
 } from './mock-simplefin/index.js';
 
-/**
- * Configuration for mock SimpleFIN server
- */
-export const MOCK_SIMPLEFIN_CONFIG = {
-  port: Number(process.env.MOCK_SIMPLEFIN_PORT) || 8080,
-  username: process.env.MOCK_SIMPLEFIN_USERNAME || 'test',
-  password: process.env.MOCK_SIMPLEFIN_PASSWORD || 'test123',
-};
-
 // ============================================================================
 // Real SimpleFIN Token Helpers
 // These are used for testing with real SimpleFIN tokens (beta/demo accounts)
@@ -636,10 +627,20 @@ export async function createBudgetWithSimpleFin(
   };
 }
 
-/**
- * Get the mock SimpleFIN access key URL
- */
-export function getMockSimpleFinAccessKey(host = 'localhost'): string {
-  const { port, username, password } = MOCK_SIMPLEFIN_CONFIG;
-  return `http://${username}:${password}@${host}:${port}/`;
+// A local test without an external mock uses its in-process server's access key.
+export function getMockSimpleFinAccessKey(): string | undefined {
+  if (process.env.MOCK_SIMPLEFIN_ACCESS_KEY) {
+    return process.env.MOCK_SIMPLEFIN_ACCESS_KEY;
+  }
+  const { MOCK_SIMPLEFIN_URL, MOCK_SIMPLEFIN_PASSWORD } = process.env;
+  if (!MOCK_SIMPLEFIN_URL) {
+    return undefined;
+  }
+  if (!MOCK_SIMPLEFIN_PASSWORD) {
+    throw new Error('MOCK_SIMPLEFIN_PASSWORD is required with MOCK_SIMPLEFIN_URL');
+  }
+  const url = new URL(MOCK_SIMPLEFIN_URL);
+  url.username = process.env.MOCK_SIMPLEFIN_USERNAME || 'test';
+  url.password = MOCK_SIMPLEFIN_PASSWORD;
+  return url.href;
 }

@@ -1,5 +1,6 @@
 // oxlint-disable max-statements
 import * as api from '@actual-app/api';
+import { z } from 'zod';
 
 import {
   getSimpleFinAccounts,
@@ -627,20 +628,33 @@ export async function createBudgetWithSimpleFin(
   };
 }
 
+const externalMockSchema = z
+  .object({
+    MOCK_SIMPLEFIN_URL: z.url({ protocol: /^https?$/u }),
+    MOCK_SIMPLEFIN_PASSWORD: z.string().min(1),
+    MOCK_SIMPLEFIN_USERNAME: z.string().min(1).default('test'),
+  })
+  .transform((config) => {
+    const url = new URL(config.MOCK_SIMPLEFIN_URL);
+    url.username = config.MOCK_SIMPLEFIN_USERNAME;
+    url.password = config.MOCK_SIMPLEFIN_PASSWORD;
+    return url.href;
+  });
+
 // A local test without an external mock uses its in-process server's access key.
 export function getMockSimpleFinAccessKey(): string | undefined {
   if (process.env.MOCK_SIMPLEFIN_ACCESS_KEY) {
     return process.env.MOCK_SIMPLEFIN_ACCESS_KEY;
   }
-  const { MOCK_SIMPLEFIN_URL, MOCK_SIMPLEFIN_PASSWORD } = process.env;
-  if (!MOCK_SIMPLEFIN_URL) {
+  if (!process.env.MOCK_SIMPLEFIN_URL) {
     return undefined;
   }
-  if (!MOCK_SIMPLEFIN_PASSWORD) {
-    throw new Error('MOCK_SIMPLEFIN_PASSWORD is required with MOCK_SIMPLEFIN_URL');
+
+  const config = externalMockSchema.safeParse(process.env);
+  if (!config.success) {
+    // Report only field names. URL errors can otherwise expose the supplied input.
+    const fields = config.error.issues.map((issue) => issue.path.join('.'));
+    throw new Error(`Invalid mock SimpleFIN configuration: ${fields.join(', ')}`);
   }
-  const url = new URL(MOCK_SIMPLEFIN_URL);
-  url.username = process.env.MOCK_SIMPLEFIN_USERNAME || 'test';
-  url.password = MOCK_SIMPLEFIN_PASSWORD;
-  return url.href;
+  return config.data;
 }

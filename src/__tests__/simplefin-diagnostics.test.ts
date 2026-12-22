@@ -9,6 +9,7 @@ import {
   claimSimpleFinToken,
   fetchFreshSimpleFinToken,
   fetchSimpleFinAccountsWithAccessKey,
+  getMockSimpleFinAccessKey,
   getSimpleFinAccessKey,
   getSimpleFinAccounts,
   linkAccountToSimpleFin,
@@ -60,6 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   const output = diagnostics.join('\n');
   expect(sensitive.some((marker) => output.includes(marker))).toBe(false);
@@ -155,6 +157,47 @@ it('drops errors containing credentials or account data from the Actual SimpleFI
   await captureFailure(
     linkAccountToSimpleFin(account.id, account.id, account.org.name, 'demo.invalid'),
   );
+});
+
+it('prefers an explicit mock key and falls back to the in-process mock without a URL', () => {
+  vi.stubEnv('MOCK_SIMPLEFIN_ACCESS_KEY', accessKey);
+  vi.stubEnv('MOCK_SIMPLEFIN_URL', 'invalid');
+  vi.stubEnv('MOCK_SIMPLEFIN_PASSWORD', undefined);
+  expect(getMockSimpleFinAccessKey()).toBe(accessKey);
+
+  vi.stubEnv('MOCK_SIMPLEFIN_ACCESS_KEY', undefined);
+  vi.stubEnv('MOCK_SIMPLEFIN_URL', undefined);
+  expect(getMockSimpleFinAccessKey()).toBeUndefined();
+});
+
+it('builds a mock access key with the default or configured username', () => {
+  vi.stubEnv('MOCK_SIMPLEFIN_ACCESS_KEY', undefined);
+  vi.stubEnv('MOCK_SIMPLEFIN_URL', 'http://mock-simplefin:8080');
+  vi.stubEnv('MOCK_SIMPLEFIN_PASSWORD', password);
+  vi.stubEnv('MOCK_SIMPLEFIN_USERNAME', undefined);
+  expect(getMockSimpleFinAccessKey()).toBe(
+    `http://test:${encodeURIComponent(password)}@mock-simplefin:8080/`,
+  );
+
+  vi.stubEnv('MOCK_SIMPLEFIN_USERNAME', username);
+  vi.stubEnv('MOCK_SIMPLEFIN_URL', 'https://demo.invalid/marker-key');
+  expect(getMockSimpleFinAccessKey()).toBe(accessKey);
+});
+
+it.each([
+  ['MOCK_SIMPLEFIN_URL', 'ftp://demo.invalid'],
+  ['MOCK_SIMPLEFIN_URL', responseBody],
+  ['MOCK_SIMPLEFIN_PASSWORD', undefined],
+  ['MOCK_SIMPLEFIN_PASSWORD', ''],
+  ['MOCK_SIMPLEFIN_USERNAME', ''],
+])('rejects invalid %s without exposing mock credentials', async (field, value) => {
+  vi.stubEnv('MOCK_SIMPLEFIN_ACCESS_KEY', undefined);
+  vi.stubEnv('MOCK_SIMPLEFIN_URL', 'http://mock-simplefin:8080');
+  vi.stubEnv('MOCK_SIMPLEFIN_PASSWORD', password);
+  vi.stubEnv('MOCK_SIMPLEFIN_USERNAME', username);
+  vi.stubEnv(field, value);
+  const message = await captureFailure(Promise.resolve().then(getMockSimpleFinAccessKey));
+  expect(message).toContain(field);
 });
 
 it('starts a mock server with configurable credentials without printing them', async () => {
